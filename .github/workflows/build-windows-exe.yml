@@ -1,0 +1,38 @@
+name: Build Windows EXE (Custom PdfCraft)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build release pdfcraft.exe
+        run: cargo build --release --bin pdfcraft
+
+      - name: Package Windows bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\pdfcraft.exe dist\pdfcraft.exe
+          Copy-Item packaging\windows\install-pdfcraft.bat dist\install-pdfcraft.bat
+          Copy-Item packaging\windows\set-default-pdf.ps1 dist\set-default-pdf.ps1
+          Copy-Item packaging\windows\pdfcraft-staple.ps1 dist\pdfcraft-staple.ps1
+          Copy-Item packaging\windows\pdfcraft-staple.py dist\pdfcraft-staple.py
+          Compress-Archive -Path dist\* -DestinationPath pdfcraft-windows-custom.zip -Force
+
+      - name: Upload Windows ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-windows-custom
+          path: pdfcraft-windows-custom.zip
