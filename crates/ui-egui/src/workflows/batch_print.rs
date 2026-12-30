@@ -892,34 +892,41 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
 
 fn draw_top_bar(ui: &mut egui::Ui, state: &mut BatchPrintState) {
     ui.horizontal_wrapped(|ui| {
-        ui.strong("الطابعة:");
+        ui.strong("Printer:");
         egui::ComboBox::from_id_salt("bp_printer")
-            .width(240.0)
+            .width(260.0)
             .selected_text(if state.selected_printer.is_empty() { "اختر طابعة..." } else { &state.selected_printer })
             .show_ui(ui, |ui| {
                 for p in &state.printers {
                     ui.selectable_value(&mut state.selected_printer, p.clone(), p);
                 }
             });
-        if ui.button("↻").on_hover_text("تحديث الطابعات").clicked() {
-            state.refresh_printers();
-        }
-        if ui.button("إعدادات الطابعة").clicked()
+        if ui.button("Properties").clicked()
             && let Err(e) = open_printer_settings(&state.selected_printer)
         {
             state.set_status(e, true);
         }
+        if ui.button("↻").on_hover_text("تحديث الطابعات").clicked() {
+            state.refresh_printers();
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let faces = state.total_faces();
-            let badge = egui::RichText::new(format!("إجمالي الوجوه: {faces}"))
+            let badge = egui::RichText::new(format!("Faces: {faces}"))
                 .strong()
                 .color(egui::Color32::from_rgb(137, 193, 118));
             egui::Frame::group(ui.style())
-                .inner_margin(egui::Margin::symmetric(10, 4))
+                .inner_margin(egui::Margin::symmetric(10, 3))
                 .show(ui, |ui| {
                     ui.label(badge);
                 });
         });
+    });
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Copies:");
+        ui.add(egui::DragValue::new(&mut state.copies).range(1..=99));
+        ui.separator();
+        ui.checkbox(&mut state.grayscale, "Print in grayscale (black and white)");
     });
 }
 
@@ -966,9 +973,6 @@ fn draw_presets_bar(ui: &mut egui::Ui, state: &mut BatchPrintState) {
                         ui.selectable_value(&mut state.staple, s, s.label());
                     }
                 });
-                ui.checkbox(&mut state.grayscale, "أبيض وأسود");
-                ui.label("نسخ:");
-                ui.add(egui::DragValue::new(&mut state.copies).range(1..=99));
             });
         });
 }
@@ -1103,22 +1107,16 @@ fn draw_preview_panel(ui: &mut egui::Ui, state: &mut BatchPrintState, height: f3
     let page_count = item.pages.max(1);
     let corner = state.staple.effective_corner(item.direction);
 
-    // Header bar with file name & page navigation
+    // Acrobat-style header above preview
     ui.horizontal(|ui| {
-        ui.strong(&item.display_name);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("▶").on_hover_text("الصفحة التالية").clicked() && state.preview_page + 1 < page_count {
-                state.preview_page += 1;
-            }
-            ui.label(format!("{} / {}", state.preview_page + 1, page_count));
-            if ui.button("◀").on_hover_text("الصفحة السابقة").clicked() && state.preview_page > 0 {
-                state.preview_page -= 1;
-            }
-        });
+        let scale_label = if state.scaling == ScaleMode::Fit { "Scale: Fit" } else { "Scale: 100%" };
+        ui.label(egui::RichText::new(scale_label).strong());
+        ui.separator();
+        ui.label(&item.display_name);
     });
 
-    // Main preview stage with drop shadow + staple corner visual overlay
-    let stage_h = (height - 54.0).max(200.0);
+    // Main preview stage with crisp bordered white sheet + staple corner visual overlay
+    let stage_h = (height - 76.0).max(200.0);
     let (stage_rect, stage_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), stage_h), egui::Sense::hover());
 
     // Mouse-wheel flips pages over the preview
@@ -1132,25 +1130,24 @@ fn draw_preview_panel(ui: &mut egui::Ui, state: &mut BatchPrintState, height: f3
     }
 
     let painter = ui.painter_at(stage_rect);
-    painter.rect_filled(stage_rect, egui::CornerRadius::same(6), egui::Color32::from_rgb(38, 42, 48));
+    painter.rect_filled(stage_rect, egui::CornerRadius::same(4), egui::Color32::from_rgb(232, 235, 240));
+    painter.rect_stroke(stage_rect, egui::CornerRadius::same(4), egui::Stroke::new(1.0, egui::Color32::from_gray(180)), egui::StrokeKind::Inside);
 
     if let Some(cache) = &state.preview {
         if let Some(tex) = &cache.texture {
             let tex_size = tex.size_vec2();
-            let pad = 18.0;
+            let pad = 16.0;
             let avail = stage_rect.size() - egui::vec2(pad * 2.0, pad * 2.0);
             let scale = (avail.x / tex_size.x.max(1.0)).min(avail.y / tex_size.y.max(1.0));
             let draw_size = tex_size * scale.max(0.1);
             let page_rect = egui::Rect::from_center_size(stage_rect.center(), draw_size);
 
-            // Drop shadow + crisp white sheet
-            let shadow = page_rect.translate(egui::vec2(4.0, 5.0));
-            painter.rect_filled(shadow, egui::CornerRadius::same(2), egui::Color32::from_black_alpha(120));
+            // Crisp Acrobat-style white paper sheet + outer dark border
             painter.rect_filled(page_rect, egui::CornerRadius::ZERO, egui::Color32::WHITE);
             painter.image(tex.id(), page_rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-            painter.rect_stroke(page_rect, egui::CornerRadius::ZERO, egui::Stroke::new(1.0, egui::Color32::from_gray(160)), egui::StrokeKind::Outside);
+            painter.rect_stroke(page_rect, egui::CornerRadius::ZERO, egui::Stroke::new(1.5, egui::Color32::from_gray(55)), egui::StrokeKind::Outside);
 
-            // Visual staple indicator directly on the paper corner!
+            // Visual staple indicator directly on the paper corner
             if let Some(staple_dir) = corner {
                 draw_staple_indicator(&painter, page_rect, staple_dir);
             }
@@ -1160,7 +1157,7 @@ fn draw_preview_panel(ui: &mut egui::Ui, state: &mut BatchPrintState, height: f3
                 egui::Align2::CENTER_CENTER,
                 format!("تعذّر عرض الصفحة:\n{err}"),
                 egui::FontId::proportional(13.0),
-                egui::Color32::from_rgb(255, 120, 120),
+                egui::Color32::from_rgb(190, 45, 45),
             );
         } else {
             painter.text(
@@ -1168,21 +1165,36 @@ fn draw_preview_panel(ui: &mut egui::Ui, state: &mut BatchPrintState, height: f3
                 egui::Align2::CENTER_CENTER,
                 "جارٍ تحميل المعاينة...",
                 egui::FontId::proportional(14.0),
-                egui::Color32::from_gray(200),
+                egui::Color32::from_gray(80),
             );
         }
     }
 
-    // Footer legend
+    // Acrobat-style bottom scrubber: < [slider] >  Page X of Y
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        if ui.button("<").on_hover_text("Previous page").clicked() && state.preview_page > 0 {
+            state.preview_page -= 1;
+        }
+        let mut page_num = state.preview_page + 1;
+        let slider_w = (ui.available_width() - 48.0).max(80.0);
+        ui.spacing_mut().slider_width = slider_w;
+        if ui.add_enabled(page_count > 1, egui::Slider::new(&mut page_num, 1..=page_count).show_value(false)).changed() {
+            state.preview_page = page_num.saturating_sub(1);
+        }
+        if ui.button(">").on_hover_text("Next page").clicked() && state.preview_page + 1 < page_count {
+            state.preview_page += 1;
+        }
+    });
     ui.horizontal(|ui| {
         let staple_text = match corner {
-            Some(Direction::Arabic) => "موضع الكبس: أعلى اليمين (عربي RTL)",
-            Some(Direction::English) => "موضع الكبس: أعلى اليسار (إنجليزي LTR)",
-            None => "موضع الكبس: بدون كبس",
+            Some(Direction::Arabic) => "Staple: Top-Right (AR)",
+            Some(Direction::English) => "Staple: Top-Left (EN)",
+            None => "Staple: None",
         };
         ui.small(staple_text);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.weak("حرّك عجلة الماوس لتقليب الصفحات");
+            ui.label(format!("Page {} of {}", state.preview_page + 1, page_count));
         });
     });
 }
