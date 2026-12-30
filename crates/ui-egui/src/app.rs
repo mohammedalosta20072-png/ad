@@ -275,6 +275,7 @@ impl PdfCraftApp {
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
             batch_print: workflows::batch_print::BatchPrintState::default(),
+            acrobat_print: workflows::acrobat_print::AcrobatPrintState::default(),
             host,
             host_date_language: None,
             ui_font_language: None,

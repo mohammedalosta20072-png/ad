@@ -464,6 +464,7 @@ pub struct PdfCraftApp {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) print_tasks: print_ui::PrintTasks,
     pub(crate) batch_print: workflows::batch_print::BatchPrintState,
+    pub(crate) acrobat_print: workflows::acrobat_print::AcrobatPrintState,
     pub palette_open: bool,
     pub all_tools_expanded: bool,
     /// The All tools view fills the workspace (its sidebar's expand button).

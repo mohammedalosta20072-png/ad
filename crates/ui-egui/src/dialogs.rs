@@ -54,6 +54,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
     host::run(app, ui);
     crate::workflows::batch_print::show(app, ui);
+    crate::workflows::acrobat_print::show(app, ui);
 }
 
 #[cfg(test)]
