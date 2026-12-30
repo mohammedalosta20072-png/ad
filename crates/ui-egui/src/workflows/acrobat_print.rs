@@ -422,6 +422,19 @@ pub fn open(app: &mut PdfCraftApp) {
         app.acrobat_print.preview_page = view.current().min(app.acrobat_print.page_count.saturating_sub(1));
         app.acrobat_print.pages_range = format!("{}", app.acrobat_print.preview_page + 1);
         app.acrobat_print.doc_path = app.session.get(view.id).and_then(|d| d.path.as_deref()).map(PathBuf::from);
+        if let Some(doc) = app.session.get(view.id)
+            && let Some(p) = doc.info.pages.first()
+        {
+            let w_in = (p.width / 72.0) as f32;
+            let h_in = (p.height / 72.0) as f32;
+            if let Some((best, _)) = PAPERS.iter().enumerate().min_by(|(_, a), (_, b)| {
+                let da = (a.width_in - w_in).abs() + (a.height_in - h_in).abs();
+                let db = (b.width_in - w_in).abs() + (b.height_in - h_in).abs();
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            }) {
+                app.acrobat_print.paper_idx = best;
+            }
+        }
     }
 }
 
@@ -464,53 +477,87 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
 
     let frame = egui::Frame::window(&ctx.global_style())
         .fill(WIN_BG)
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(130, 130, 130)))
-        .inner_margin(egui::Margin::same(12));
+        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(120, 120, 120)))
+        .corner_radius(egui::CornerRadius::ZERO)
+        .inner_margin(egui::Margin::ZERO);
 
-    egui::Window::new("Print")
-        .open(&mut is_open)
+    let prev_visuals = ctx.global_style().visuals.clone();
+    ctx.set_visuals(acrobat_visuals());
+
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        do_cancel = true;
+    }
+
+    egui::Window::new("acrobat_print_dialog")
+        .title_bar(false)
         .collapsible(false)
-        .resizable(true)
-        .default_size([790.0, 560.0])
-        .min_size([720.0, 500.0])
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .fixed_size(egui::vec2(820.0, 610.0))
         .frame(frame)
         .show(&ctx, |ui| {
             ui.set_visuals(acrobat_visuals());
             ui.style_mut().spacing.item_spacing = egui::vec2(8.0, 6.0);
 
-            draw_header(ui, &mut app.acrobat_print);
-            ui.add_space(4.0);
-
-            ui.horizontal_top(|ui| {
-                // LEFT COLUMN (Acrobat sections)
-                let left_w = 435.0;
-                ui.vertical(|ui| {
-                    ui.set_width(left_w);
-                    draw_pages_to_print(ui, &mut app.acrobat_print);
-                    ui.add_space(4.0);
-                    draw_sizing_and_handling(ui, &mut app.acrobat_print);
-                    ui.add_space(4.0);
-                    draw_comments_and_forms(ui, &mut app.acrobat_print);
+            // Crisp Windows/Acrobat light title bar
+            egui::Frame::new()
+                .fill(WIN_CARD)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Print").size(14.0).color(WIN_TEXT));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(egui::Button::new(egui::RichText::new("✕").size(13.0).color(WIN_TEXT)).frame(false))
+                                .clicked()
+                            {
+                                is_open = false;
+                            }
+                        });
+                    });
                 });
 
-                ui.add_space(8.0);
+            egui::Frame::new()
+                .fill(WIN_BG)
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    draw_header(ui, &mut app.acrobat_print);
+                    ui.add_space(6.0);
 
-                // RIGHT COLUMN (Live preview + scrubber)
-                ui.vertical(|ui| {
-                    let right_w = ui.available_width().max(240.0);
-                    ui.set_width(right_w);
-                    draw_preview_column(ui, &mut app.acrobat_print);
+                    ui.horizontal_top(|ui| {
+                        // LEFT COLUMN (Acrobat sections)
+                        ui.vertical(|ui| {
+                            ui.set_width(470.0);
+                            draw_pages_to_print(ui, &mut app.acrobat_print);
+                            ui.add_space(6.0);
+                            draw_sizing_and_handling(ui, &mut app.acrobat_print);
+                            ui.add_space(6.0);
+                            draw_comments_and_forms(ui, &mut app.acrobat_print);
+                        });
+
+                        ui.add_space(12.0);
+
+                        // RIGHT COLUMN (Live preview + scrubber)
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width().max(260.0));
+                            draw_preview_column(ui, &mut app.acrobat_print);
+                        });
+                    });
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                    draw_footer(ui, &mut app.acrobat_print, &mut do_print, &mut do_cancel, &mut open_batch);
+
+                    if let Some((msg, is_err)) = &app.acrobat_print.status {
+                        let col = if *is_err {
+                            egui::Color32::from_rgb(190, 30, 30)
+                        } else {
+                            egui::Color32::from_rgb(20, 120, 40)
+                        };
+                        ui.colored_label(col, msg);
+                    }
                 });
-            });
-
-            ui.add_space(6.0);
-            ui.separator();
-            draw_footer(ui, &mut app.acrobat_print, &mut do_print, &mut do_cancel, &mut open_batch);
-
-            if let Some((msg, is_err)) = &app.acrobat_print.status {
-                let col = if *is_err { egui::Color32::from_rgb(190, 30, 30) } else { egui::Color32::from_rgb(20, 120, 40) };
-                ui.colored_label(col, msg);
-            }
         });
 
     if app.acrobat_print.advanced_open {
@@ -522,6 +569,8 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if app.acrobat_print.help_open {
         draw_help_popup(&ctx, &mut app.acrobat_print);
     }
+
+    ctx.set_visuals(prev_visuals);
 
     app.acrobat_print.open = is_open && !do_cancel;
     if open_batch {
